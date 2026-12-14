@@ -115,7 +115,6 @@ if(role!=='solo'){
  const rand=n=>{const a=new Uint8Array(n);crypto.getRandomValues(a);return [...a].map(b=>b.toString(16).padStart(2,'0')).join('');};
  const store=(k,v)=>{try{if(v===undefined)return sessionStorage.getItem(k);sessionStorage.setItem(k,v);}catch{}return null;};
  const loadLib=src=>new Promise(r=>{const s=document.createElement('script');s.src=src;s.onload=()=>r(true);s.onerror=()=>r(false);document.head.append(s);});
- const libs=Promise.all([loadLib('vendor/peerjs-1.5.5.min.js'),role==='screen'?loadLib('vendor/qrcode-generator-2.0.4.js'):true]);
  document.body.classList.add('role-'+role);$('link-panel').hidden=false;
  const title=role==='screen'?'ACP-8 · 投影幕（連動）':'ACP-8 · 遙控器（連動）';document.querySelector('header strong').textContent=title;document.title=title;
  let code=params.get('code');
@@ -145,7 +144,7 @@ if(role!=='solo'){
   if(bc)bc.onmessage=m=>handle(m,null);
   $('link-allow').onclick=()=>{const c=pending;pending=null;if(c?.open){c.ok=true;c.send({v:LINK_VERSION,type:'token',to:c.from,k:token});c.send({...stateMessage(model),peer});}status();};
   $('link-deny').onclick=()=>{const c=pending;pending=null;if(c?.open){c.send({v:LINK_VERSION,type:'denied',to:c.from});setTimeout(()=>c.close(),300);}status();};
-  libs.then(([peerOk,qrOk])=>{
+  Promise.all([loadLib('vendor/peerjs-1.5.5.min.js'),loadLib('vendor/qrcode-generator-2.0.4.js')]).then(([peerOk,qrOk])=>{
    if(qrOk&&typeof globalThis.qrcode==='function'){try{const q=qrcode(0,'M');q.addData(joinURL);q.make();$('link-qr').innerHTML=q.createSvgTag({cellSize:4,margin:3,scalable:true,alt:'遙控器連線 QR 碼'});$('link-qr').hidden=false;}catch{}}
    if(!peerOk){netState='failed';return status();}
    net=ACP8Link.transports.peerHost(code,token,{status(s){if(s==='taken'){netState=s;status();net?.close();return setTimeout(()=>location.replace('remote.html?role=screen'),800);}netState=s;status();},message:handle,gone(c){if(pending===c)pending=null;status();}});
@@ -173,6 +172,10 @@ if(role!=='solo'){
    addEventListener('resize',size);globalThis.visualViewport?.addEventListener('resize',size);if(globalThis.ResizeObserver){const ro=new ResizeObserver(size);['link-panel','remote-state'].forEach(id=>ro.observe($(id)));ro.observe(document.querySelector('.remote-studio .status'));}size();
    return {notice,flash,buzz,size};})();
   $('chart-name').textContent='尚未連上投影幕';$('remote-message').textContent='';$('remote-state').textContent='';
+  // 紀錄單使用手機本機儲存，從未配對或重新連線時也能填寫。
+  const sheetStyle=document.createElement('link');
+  sheetStyle.rel='stylesheet';sheetStyle.href='phone-sheet.css?v=20261214-2';document.head.append(sheetStyle);
+  loadLib('phone-sheet-model.js?v=20261214-2').then(loaded=>{if(loaded)loadLib('phone-sheet.js?v=20261216-1');});
   if(!validCode(code)){$('link-join').hidden=false;lamp(false,'請輸入投影幕上的 6 位數配對碼');$('link-join').onsubmit=e=>{e.preventDefault();const v=$('link-code-input').value.trim();if(validCode(v))location.search='?role=remote&code='+v;else lamp(false,'配對碼是 6 位數字');};
    $('remote-host').addEventListener('click',e=>{const k=e.target.closest('[data-key]');if(!k)return;fit.flash(k,'lost');fit.buzz([40,60,40]);fit.notice('尚未配對：請先輸入投影幕上的配對碼，這次按鍵沒有送出。','bad',4000);});}
   else{
@@ -206,7 +209,7 @@ if(role!=='solo'){
    $('remote-host').addEventListener('keydown',e=>{const k=e.target.closest('[data-key]');if(k&&['Enter',' '].includes(e.key))keyFeedback(k,k.getAttribute('aria-label'));});
    $('main-power').addEventListener('click',()=>keyFeedback(null,'主電源'));
    if(bc)bc.onmessage=onMessage;
-   libs.then(([peerOk])=>{if(denied)return;if(!peerOk){netState='failed';return status();}net=ACP8Link.transports.peerClient(code,()=>token,{status(s){netState=s;status();},message:onMessage,open(){sendCommand({type:'hello'});}});status();});
+   loadLib('vendor/peerjs-1.5.5.min.js').then(peerOk=>{if(denied)return;if(!peerOk){netState='failed';return status();}net=ACP8Link.transports.peerClient(code,()=>token,{status(s){netState=s;status();},message:onMessage,open(){sendCommand({type:'hello'});}});status();});
    // Keep the phone awake while paired; on return from lock screen, reconnect at once and ask the screen for current state.
    let wake=null;const wakeUp=async()=>{if(wake||document.visibilityState!=='visible'||!navigator.wakeLock)return;try{wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>{wake=null;});}catch{}};
    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){net?.kick();sendCommand({type:'hello'});wakeUp();}});addEventListener('pointerdown',wakeUp,{once:true});wakeUp();
@@ -217,8 +220,6 @@ if(role!=='solo'){
    {const l=document.createElement('link');l.rel='stylesheet';l.href='retino-handle.css?v=20261212-3';document.head.append(l);loadLib('retino-handle.js?v=20261212-3');}
    // 問診輪盤（2026-12-12）：遙控器照片下方一排類別按鈕，長按出輪盤；只在連上 2D 驗光頁（state 帶 ask）時出現。
    {const l=document.createElement('link');l.rel='stylesheet';l.href='ask-wheel.css?v=20261215-1';document.head.append(l);loadLib('ask-wheel.js?v=20261215-1');}
-   // 手機期末考紀錄單（2026-12-12）：浮動面板＋自訂小鍵盤，可最小化成狀態列上的小鈕；資料存在手機 localStorage。
-   {const l=document.createElement('link');l.rel='stylesheet';l.href='phone-sheet.css?v=20261214-2';document.head.append(l);loadLib('phone-sheet-model.js?v=20261214-2').then(()=>loadLib('phone-sheet.js?v=20261214-2'));}
   }
  }
 }

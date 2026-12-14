@@ -1,5 +1,10 @@
 # 工作紀錄
 
+## 2026-12-14 手機遙控器未配對時可填紀錄單（分支 feat/remote-offline-sheet）
+
+- `remote.html?role=remote` 開頁即可從狀態列打開期末考紀錄單。沿用原本的自訂小鍵盤、最小化、清空確認及 localStorage；未連線時按「對答案」會提示先配對電腦。
+- 本機 Chromium 通過 `tools/qa-practice-browser/offline-phone-sheet.cjs`（390×844／1366×768、50 欄、重整、清空、離線提示、0 console／page errors）、`phone-sheet.cjs`（含配對後中途斷線）及 `remote-practice.cjs`（BroadcastChannel）。模型檢查通過 33／818／675 項，手機截圖在 `E:\主控台\報告\sheet截圖\offline\`。尚未推送，未測實機手機及 PeerJS 跨裝置。
+
 ## 2026-12-12 自由驗光室模式（分支 feat/free-exam-room）
 
 - 新增 `docs/modes/free-room.js`（頁首模式切換、`game.free` 模型修補、自由模式工具列）；`ask-wheel.js` 加 free 分支與 `freeAnswer()`；`ask-bar.js` JCC 鈕在 free 不限 JCC 步；`refraction.js` 加 `Practice2DUI.refreshPhase()`。細節見 `Documentation/PRACTICE_MODES.md` 同日段落。升版 `?v=20261215-1`。

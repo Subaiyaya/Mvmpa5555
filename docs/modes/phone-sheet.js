@@ -91,8 +91,8 @@ function render(){const filled=Object.keys(sheet.cells).filter(k=>kinds[k]).leng
  drawKeys();}
 // ---------- 對答案 ----------
 let waitT=0;
-function ask(force){const L=link();if(!L?.connected){note('尚未連上電腦的投影幕，連上後再按「對答案」。紀錄單已存在手機上，不會不見。','bad',5000);return;}
- L.send({type:'sheet-key',force:!!force});note('向電腦要參考答案中…','',0);clearTimeout(waitT);
+function ask(force){clearTimeout(waitT);const L=link();if(!L?.connected){note('目前未連線到電腦，連線配對後即可對答案。','bad');return;}
+ L.send({type:'sheet-key',force:!!force});note('向電腦要參考答案中…');
  waitT=setTimeout(()=>note('電腦沒有回答案：請確認電腦開的是「2D 驗光」頁的遙控練習模式（ACP-8 單獨投影幕沒有病例答案）。','bad',6000),4000);}
 addEventListener('acp8:sheet-key',e=>{const m=e.detail;clearTimeout(waitT);
  if(m.locked){note('');if(confirm(`練習還沒做完（目前：${m.stage||'—'}）。\n要先看參考答案嗎？`))ask(true);return;}

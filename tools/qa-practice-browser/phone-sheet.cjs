@@ -54,5 +54,10 @@ const out={checks:[],errors:[]};const ok=(name,pass,info)=>{out.checks.push({nam
  await ph.screenshot({path:SHOTS+'phone-390x700-minimized.png'});await ph.click('#ps-tab');await ph.click('.ps-cell[data-id="OS.mp1.va"]');await ph.screenshot({path:SHOTS+'phone-390x700-keypad.png'});
  const fit=await ph.evaluate(()=>{const k=document.getElementById('ps-keys').getBoundingClientRect();return {keysBottom:Math.round(k.bottom),vh:innerHeight,scrollW:document.documentElement.scrollWidth};});ok('390x700 keypad inside viewport, no horizontal overflow',fit.keysBottom<=fit.vh&&fit.scrollW<=390,fit);
  await pc.screenshot({path:SHOTS+'desktop-1366x768-after.png'});
+ await pc.close();await ph.waitForFunction(()=>!window.remoteLink?.connected,null,{timeout:8000});
+ await ph.click('#ps-check');
+ ok('sheet keeps all data and explains answer check after disconnect',
+  (await ph.locator('#ps-note').innerText())==='目前未連線到電腦，連線配對後即可對答案。'&&
+  JSON.stringify(await ph.evaluate(()=>PhoneSheet.sheet.cells))===JSON.stringify(cells));
  }catch(e){out.errors.push('script: '+e.stack);console.log(e);}finally{await b.close();}
  ok('no page errors',!out.errors.length,out.errors);fs.writeFileSync(SHOTS+'result.json',JSON.stringify(out,null,1));const f=out.checks.filter(c=>!c.pass).length;console.log(f?`${f} FAILED`:'ALL PASS');process.exit(f?1:0);})();
