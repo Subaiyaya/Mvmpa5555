@@ -158,6 +158,19 @@ kbd{display:inline-block;background:#30353e;border:1px solid #555c68;border-bott
 #rows button{display:block;width:100%;background:none;text-align:left;color:inherit;border:none;border-top:1px solid var(--line);padding:12px 16px;font:16px/1.5 system-ui;cursor:pointer;overflow-wrap:anywhere}
 #rows button:hover,#rows .active{background:#6198ac24;box-shadow:inset 4px 0 var(--accent)}
 #rows small{display:block;font-size:14px;color:var(--muted);margin-bottom:3px}
+#modes{display:flex;align-items:center;gap:6px}
+#modes button{min-height:44px;flex:1;max-width:160px;font-weight:bold}
+#modes [aria-pressed=true]{background:var(--accent);color:#111}
+#clip{color:var(--muted);font-size:14px}
+.teacher .stage{min-width:0;width:min(100%, calc(54dvh * 9 / 16))}
+.teacher .player:fullscreen .stage{width:min(100%, calc((100dvh - 220px) * 9 / 16))}
+.teacher #subBtn,.teacher #autoBtn,.missing video,.missing .bar{display:none}
+.missing .stage{aspect-ratio:auto;width:100%;height:148px}
+#gap{padding:15px;text-align:center;color:var(--accent)}
+#gap button{display:block;margin:10px auto}
+@media(max-width:960px){
+  .teacher:not(.missing) .stage{width:min(100%, calc(40dvh * 9 / 16))}
+}
 </style></head>
 <body>
 <div class="app" id="app">
@@ -169,8 +182,14 @@ kbd{display:inline-block;background:#30353e;border:1px solid #555c68;border-bott
       <button class="btn" id="helpBtn" title="快捷鍵與說明">？ 說明</button>
     </header>
     <div class="player" id="player">
+      <div id="modes" role="group" aria-label="影片版本">
+        <button class="btn" id="lesson">教學版</button>
+        <button class="btn" id="teacher">老師原片</button>
+        <span id="clip"></span>
+      </div>
       <div class="stagebox">
         <div class="stage paused" id="stage">
+          <div id="gap" role="status" hidden>這一步是教學補充，老師原片沒有拍到。可選其他步驟，或<button class="btn" id="backLesson">看這一步的教學版</button></div>
           <video id="v" preload="metadata" playsinline></video>
           <div class="toast" id="toast"></div>
           <div class="err" id="err"></div>
@@ -249,7 +268,7 @@ kbd{display:inline-block;background:#30353e;border:1px solid #555c68;border-bott
     <tr><td><kbd>C</kbd></td><td>字幕：影片字幕 → 大字字幕 → 關閉</td></tr>
     <tr><td><kbd>F</kbd>　<kbd>M</kbd></td><td>全螢幕　靜音</td></tr>
   </table>
-  <p style="color:var(--muted);font-size:14px">字幕已燒在影片下方；「關閉」會把字幕帶裁掉，「大字字幕」改用較大的字顯示在影片下方。線上播放需要網路。「原片對照表」可查老師的示範時間，點選後會跳到本教學影片。</p>
+  <p style="color:var(--muted);font-size:14px">字幕已燒在影片下方；「關閉」會把字幕帶裁掉，「大字字幕」改用較大的字顯示在影片下方。線上播放需要網路。「原片對照表」可查老師的示範時間，點選後會跳到目前版本的對應步驟。老師原片按拍攝順序播放，進度條只顯示目前這支影片。上／下一步按教學順序跳轉。字幕與每步暫停限教學版。</p>
   <button class="btn pri" id="helpClose">知道了</button>
 </div></div>
 <!--
@@ -304,7 +323,14 @@ let items=[], navIdx=[], stepCount=0, marks=[], navPts=[], DUR=600;
 let itemEls=[], subEls=[], tickEls=[];
 
 function fmt(t){ t=Math.max(0,t||0); const m=Math.floor(t/60), s=Math.floor(t%60); return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'); }
-function idxAt(t){ let k=0; for(let i=0;i<items.length;i++){ if(items[i].t0<=t+0.001) k=i; else break; } return k; }
+function idxAt(t){
+  if(teacher){
+    if(!clip) return selected;
+    let i=timeline[0].i;
+    for(const p of timeline){ if(p.t0>t+0.001) break; i=p.i; }
+    return i;
+  }
+  let k=0; for(let i=0;i<items.length;i++){ if(items[i].t0<=t+0.001) k=i; else break; } return k; }
 function subAt(it,t){ let k=-1; (it.subs||[]).forEach((s,i)=>{ if(s.t0<=t+0.001) k=i; }); return k; }
 function label(it){ return it.kind==='step' ? `步驟 ${it.label}／${stepCount}` : it.label; }
 
@@ -321,7 +347,10 @@ QS.forEach(q=>{
 
 // ---------- 建立一題的畫面 ----------
 function buildQuestion(){
-  items = D.items;
+  items = teacher ? D.items.filter(it=>it.kind==='step').map(it=>{
+    const match=/^IMG_(\d+) (\d+):(\d+)/.exec(it.source);
+    return {...it,subs:[],clip:match?.[1],t0:match ? +match[2]*60 + +match[3] : null};
+  }) : D.items;
   navIdx = items.map((it,i)=>it.nav?i:-1).filter(i=>i>=0);
   stepCount = items.filter(i=>i.kind==='step').length;
   // 所有可暫停的邊界（主步驟＋小段）
@@ -353,9 +382,9 @@ function buildQuestion(){
     b.querySelector('.tx').textContent = it.short;
     const ref=document.createElement('span'); ref.className='source'; ref.textContent=it.source;
     b.querySelector('.tx').append(ref);
-    b.querySelector('.tm').textContent = fmt(it.t0);
+    b.querySelector('.tm').textContent = it.t0==null?'補充':fmt(it.t0);
     b.title = (it.kind==='step'?`步驟 ${it.label}　`:'') + (it.title||it.short);
-    b.addEventListener('click',()=>{ jump(it.t0); });
+    b.addEventListener('click',()=>{ choose(i); });
     li.appendChild(b); itemEls.push(b); subEls.push([]);
     if (it.subs && it.subs.length){
       const ul=document.createElement('ol'); ul.className='subs';
@@ -376,8 +405,9 @@ function buildQuestion(){
 function buildTicks(){
   const box=$('ticks'); box.innerHTML=''; tickEls=[];
   items.forEach((it,i)=>{
+    if(teacher && (!clip || it.clip!==clip)) return;
     const d=document.createElement('div'); d.className='tick'+(it.kind==='extra'?' extra':'');
-    d.style.left=(it.t0/DUR*100)+'%'; box.appendChild(d); tickEls.push(d);
+    d.style.left=(it.t0/DUR*100)+'%'; box.appendChild(d); tickEls[i]=d;
     (it.subs||[]).forEach((s,j)=>{ if(j===0) return; const e=document.createElement('div'); e.className='tick sub'; e.style.left=(s.t0/DUR*100)+'%'; box.appendChild(e); });
   });
   if(lastI>=0 && tickEls[lastI]) tickEls[lastI].classList.add('cur');
@@ -385,12 +415,62 @@ function buildTicks(){
 
 // ---------- 切換題目 ----------
 let resumeTimer=null;
-function savePos(){ if(ready && loadedFor===cur.id && v.readyState>=1) sset(posKey(cur),{t:v.currentTime}); }
+let teacher=!!sget(SETK).teacher, clip=null, selected=0, timeline=[];
+const teacherKey=()=>posKey(cur)+':teacher';
+function savePos(){
+  if(ready && teacher){
+    sset(teacherKey(),{i:idxAt(curT()),t:curT()});
+    return;
+  }
+  if(ready && loadedFor===cur.id && v.readyState>=1) sset(posKey(cur),{t:v.currentTime}); }
 function syncPlayBtn(){ const p=v.paused||v.ended; $('playBtn').textContent=p?'▶ 播放':'❚❚ 暫停'; $('stage').classList.toggle('paused',p); }
-function loadQ(id){
+function choose(i){
+  if(!items[i]) return;
+  if(!teacher){ jump(items[i].t0); return; }
+  showClip(i,items[i].t0,!v.paused);
+}
+function showClip(i,t,play){
+  const it=items[i];
+  selected=i;
+  clip=it.clip;
+  timeline=items.map((x,i)=>({i,t0:x.t0,clip:x.clip}))
+    .filter(x=>clip && x.clip===clip).sort((a,b)=>a.t0-b.t0);
+  app.classList.toggle('missing',!clip);
+  $('gap').hidden=!!clip;
+  $('clip').textContent=clip?'IMG_'+clip:'教學補充';
+  for(const id of ['playBtn','back5','fwd5','againBtn','fsBtn']) $(id).disabled=!clip;
+  $('err').style.display='none';
+  $('toast').classList.remove('show');
+  pendingSeek=null;
+  if(!clip){
+    v.pause(); v.removeAttribute('src'); v.load();
+    DUR=1; buildTicks(); syncPlayBtn(); render(true); savePos(); return;
+  }
+  const file='t_'+clip+'.mp4';
+  if(v.getAttribute('src')!==file || v.error){
+    loadedFor=null;
+    v.src=file;
+    DUR=timeline.at(-1).t0+1;
+    buildTicks();
+  }
+  if(v.readyState<1){ pendingSeek=t; render(true,t); }
+  else seek(t);
+  savePos();
+  if(play) v.play().catch(()=>{});
+}
+function switchMode(next){
+  if(next===teacher || !ready) return;
+  const it=items[idxAt(curT())], play=!v.paused;
+  savePos();
+  teacher=next; sset(SETK,{teacher});
+  loadQ(cur.id,it.kind==='step'?it.label:'01',play);
+}
+$('teacher').onclick=()=>switchMode(true);
+$('lesson').onclick=$('backLesson').onclick=()=>switchMode(false);
+function loadQ(id,step,play=false){
   const q = QS.find(x=>x.id===id) || QS[0];
-  if(!q || q===cur) return;
-  if(cur){ savePos(); if(!v.paused) v.pause(); }
+  if(!q || (q===cur && !step)) return;
+  if(cur){ if(!step) savePos(); if(!v.paused) v.pause(); }
   cur=q; loadedFor=null; ready=false;
   Object.keys(tabEls).forEach(k=>{ tabEls[k].setAttribute('aria-selected', String(k===q.id)); });
   sset(SETK,{q:q.id});
@@ -412,11 +492,32 @@ function loadQ(id){
   }
   app.classList.remove('wip');
   D=q; ready=true;
+  app.classList.toggle('teacher',teacher);
+  app.classList.remove('missing');
+  $('gap').hidden=true;
+  $('clip').textContent='';
+  $('lesson').setAttribute('aria-pressed',String(!teacher));
+  $('teacher').setAttribute('aria-pressed',String(teacher));
+  for(const id of ['playBtn','back5','fwd5','againBtn','fsBtn']) $(id).disabled=false;
+  clip=null; selected=0;
   buildQuestion();
+  const target=items.findIndex(it=>it.label===step);
+  if(teacher){
+    const st=sget(teacherKey());
+    const i=target>=0?target:items[st.i]?st.i:0;
+    setSub(subMode,true);
+    showClip(i,!step && Number.isFinite(st.t)?st.t:items[i].t0,play);
+    armVfc(); return;
+  }
   DUR = D.duration || DUR; buildTicks();
   v.src = encodeURI(D.video);
   syncPlayBtn(); armVfc();
   setSpeed(SET.speed); setSub(subMode, true);
+  if(target>=0){
+    jump(items[target].t0);
+    if(play) v.play().catch(()=>{});
+    return;
+  }
   const st = sget(posKey(D));
   if(st.t && st.t>5 && st.t<DUR-5){
     seek(st.t);
@@ -431,35 +532,36 @@ function loadQ(id){
 // ---------- 影片 ----------
 v.addEventListener('loadedmetadata',()=>{ if(!ready) return; loadedFor=cur.id;
   if(v.duration&&isFinite(v.duration)){ DUR=v.duration; buildTicks(); }
-  if(pendingSeek!=null){ v.currentTime=pendingSeek; pendingSeek=null; } render(true); });
+  if(pendingSeek!=null){ v.currentTime=Math.min(pendingSeek,DUR); pendingSeek=null; } render(true); });
 v.addEventListener('error',()=>{ if(!ready || !v.getAttribute('src')) return; const e=$('err'); e.style.display='flex';
-  e.innerHTML='找不到或無法播放影片檔：<br><b></b><br>請確認網路連線後重新整理。'; e.querySelector('b').textContent=D.video; });
+  e.innerHTML='找不到或無法播放影片檔：<br><b></b><br>請確認網路連線後重新整理。'; e.querySelector('b').textContent=v.getAttribute('src'); });
 let pendingSeek=null;
-function seek(t,noScroll){ if(!ready) return; skipMark=null; t=Math.min(Math.max(0,t),DUR-0.05); if(v.readyState<1){ pendingSeek=t; } else v.currentTime=t; render(true,noScroll?null:t,noScroll?t:null); }
+function seek(t,noScroll){ if(!ready || (teacher && !clip)) return; skipMark=null; t=Math.min(Math.max(0,t),DUR-0.05); if(v.readyState<1){ pendingSeek=t; } else v.currentTime=t; render(true,noScroll?null:t,noScroll?t:null); }
 $('closeRefs').onclick=()=>$('refs').close();
 $('openRefs').onclick=()=>{
   const rows=$('rows'); rows.replaceChildren();
-  $('refHint').textContent=cur.tab+' · 點選任一列，跳到教學影片的該步驟。原片時間供查閱。';
+  $('refHint').textContent=cur.tab+' · 點選任一列，跳到'+(teacher?'老師原片（多段取第一段）':'教學版')+'的對應步驟。';
   items.forEach((it,i)=>{
     if(it.kind!=='step') return;
     const row=document.createElement('button');
     const time=document.createElement('small'), ref=document.createElement('span');
-    time.textContent='步驟 '+it.label+'　·　本片 '+fmt(it.t0);
+    time.textContent='步驟 '+it.label+(teacher?'':'　·　教學版 '+fmt(it.t0));
     ref.className='source'; ref.textContent=it.source;
     row.append(time,it.short,ref);
     row.classList.toggle('active',i===idxAt(curT()));
-    row.onclick=()=>{ $('refs').close(); jump(it.t0); };
+    row.onclick=()=>{ $('refs').close(); choose(i); };
     rows.append(row);
   });
   $('refs').showModal(); $('refs').scrollTop=0;
   rows.querySelector('.active')?.scrollIntoView({block:'center'});
 };
 function jump(t){ if(!ready) return; skipMark=null; seek(t+EPS); armBoundary(); }
-function togglePlay(){ if(!ready) return; if(v.paused||v.ended) v.play().catch(()=>{}); else v.pause(); }
+function togglePlay(){ if(!ready || (teacher && !clip)) return; if(v.paused||v.ended) v.play().catch(()=>{}); else v.pause(); }
 $('playBtn').onclick=togglePlay; v.addEventListener('click',togglePlay);
-function curT(){ return pendingSeek!=null?pendingSeek:v.currentTime; }
+function curT(){ if(teacher && !clip) return 0; return pendingSeek!=null?pendingSeek:v.currentTime; }
 function ptName(p){ const it=items[p.i]; return label(it)+(p.k>=0?'（'+it.subs[p.k].key+'）':'')+'　'+(p.k>=0?it.subs[p.k].short:it.short); }
 function goRel(d){
+  if(teacher && ready){ choose(idxAt(curT())+d); return; }
   if(!ready) return;
   const t=curT();
   let ci=-1; navPts.forEach((p,j)=>{ if(p.t0<=t+0.001) ci=j; });
@@ -471,8 +573,8 @@ function goRel(d){
   jump(target.t0);
   toast(ptName(target), 1400);
 }
-function nudge(s){ if(!ready) return; skipMark=null; seek(curT()+s); armBoundary(); toast((s>0?'快轉 ':'倒退 ')+Math.abs(s)+' 秒',700); }
-function again(){ if(!ready) return; const t=curT(); const i=idxAt(t); const it=items[i]; const k=subAt(it,t); jump(k>=0?it.subs[k].t0:it.t0); }
+function nudge(s){ if(!ready || (teacher && !clip)) return; skipMark=null; seek(curT()+s); armBoundary(); toast((s>0?'快轉 ':'倒退 ')+Math.abs(s)+' 秒',700); }
+function again(){ if(teacher){ choose(idxAt(curT())); return; } if(!ready) return; const t=curT(); const i=idxAt(t); const it=items[i]; const k=subAt(it,t); jump(k>=0?it.subs[k].t0:it.t0); }
 $('prevBtn').onclick=()=>goRel(-1); $('nextBtn').onclick=()=>goRel(1); $('againBtn').onclick=again;
 $('back5').onclick=()=>nudge(-5); $('fwd5').onclick=()=>nudge(5);
 
@@ -488,8 +590,8 @@ let subMode='video';
 const SUBNAME={video:'影片',big:'大字',off:'關'};
 function setSub(m,quiet){ if(!SUBNAME[m]) m='video'; subMode=m; const crop=m!=='video';
   const vh=(D&&D.band&&D.band.video_h)||1080;
-  document.documentElement.style.setProperty('--ar', crop?`1920/${vh}`:'16/9');
-  $('player').classList.toggle('sub-big',m==='big'); $('subBtn').textContent='字幕：'+SUBNAME[m];
+  document.documentElement.style.setProperty('--ar', teacher?'9/16':crop?`1920/${vh}`:'16/9');
+  $('player').classList.toggle('sub-big',!teacher && m==='big'); $('subBtn').textContent='字幕：'+SUBNAME[m];
   $('subBtn').classList.toggle('on',m!=='off'); lastCue=null; if(!quiet) sset(SETK,{sub:m}); if(ready) render(true); }
 $('subBtn').onclick=()=>{ const order=['video','big','off']; setSub(order[(order.indexOf(subMode)+1)%3]); toast('字幕：'+{video:'影片字幕',big:'大字字幕',off:'關閉'}[subMode],900); };
 
@@ -498,7 +600,7 @@ let autoPause=false, boundary=null, skipMark=null;
 function setAuto(on){ autoPause=on; $('autoBtn').textContent='每步暫停：'+(on?'開':'關'); $('autoBtn').classList.toggle('on',on); sset(SETK,{auto:on}); armBoundary(); }
 $('autoBtn').onclick=()=>{ setAuto(!autoPause); toast(autoPause?'每步結束會自動暫停':'自動暫停已關閉',1200); };
 // skipMark＝剛自動暫停過的邊界：繼續播放時跳過它；使用者自己拖曳／跳轉時清除
-function armBoundary(){ if(!ready){ boundary=null; return; } const t=curT(); boundary = marks.find(m=>m>t+0.01 && m!==skipMark) ?? null; }
+function armBoundary(){ if(!ready || teacher){ boundary=null; return; } const t=curT(); boundary = marks.find(m=>m>t+0.01 && m!==skipMark) ?? null; }
 v.addEventListener('play',armBoundary);
 v.addEventListener('seeked',()=>{ if(!ready) return; armBoundary(); render(true); savePos(); });
 function checkPause(mediaT){
@@ -522,7 +624,7 @@ function armVfc(){
 
 // 靜音、全螢幕
 $('muteBtn').onclick=()=>{ v.muted=!v.muted; $('muteBtn').textContent=v.muted?'🔇':'🔊'; };
-function fullscreen(){ if(!ready) return; const p=$('player');
+function fullscreen(){ if(!ready || (teacher && !clip)) return; const p=$('player');
   if(document.fullscreenElement||document.webkitFullscreenElement){ (document.exitFullscreen||document.webkitExitFullscreen).call(document); return; }
   if(p.requestFullscreen) p.requestFullscreen().catch(()=>{});
   else if(p.webkitRequestFullscreen) p.webkitRequestFullscreen();
@@ -540,7 +642,7 @@ function posToT(x){ const r=$('track').getBoundingClientRect(); const f=Math.min
 function snap(t,w,ptype){ // 滑鼠：刻度 6px 內吸附到步驟起點；觸控不吸附（手機寬度 1px≈1.7 秒）
   if(ptype && ptype!=='mouse') return null;
   let best=null, bd=6/w*DUR;
-  items.forEach(it=>[it,...(it.subs||[])].forEach(s=>{ const d=Math.abs(s.t0-t); if(d<bd){ bd=d; best=s.t0; } }));
+  (teacher?timeline:items).forEach(it=>[it,...(it.subs||[])].forEach(s=>{ const d=Math.abs(s.t0-t); if(d<bd){ bd=d; best=s.t0; } }));
   return best; }
 function showTip(x,ptype){ const {t,px,w}=posToT(x); const s=snap(t,w,ptype); const tt=s!=null?s:t; const it=items[idxAt(tt+0.01)]; const k=subAt(it,tt+0.01);
   tip.innerHTML=''; const b=document.createElement('b'); b.textContent=label(it)+(k>=0?'（'+it.subs[k].key+'）':''); tip.appendChild(b);
@@ -566,7 +668,7 @@ document.addEventListener('keydown',e=>{
   const tag=(e.target.tagName||'').toLowerCase();
   if($('help').classList.contains('show')){ if(e.key==='Escape'||e.key===' '){ e.preventDefault(); $('help').classList.remove('show'); } return; }
   if(e.key==='?'){ $('help').classList.add('show'); return; }
-  if(!ready) return;
+  if(!ready || (teacher && ['c','C','a','A'].includes(e.key))) return;
   if(tag==='select' && (e.key==='ArrowUp'||e.key==='ArrowDown')) return;
   switch(e.key){
     case ' ': case 'Spacebar': e.preventDefault(); togglePlay(); break;
@@ -623,7 +725,7 @@ function render(force,tOverride,tQuiet){
   if(!ready) return;
   const t = tOverride!=null ? tOverride : (tQuiet!=null ? tQuiet : curT());
   if(!dragging){ const f=Math.min(100,t/DUR*100); $('fill').style.width=f+'%'; $('thumb').style.left=f+'%'; }
-  $('time').textContent=fmt(t)+' / '+fmt(DUR);
+  $('time').textContent=teacher&&!clip?'':fmt(t)+' / '+fmt(DUR);
   if(v.buffered && v.buffered.length){ $('buf').style.width=(v.buffered.end(v.buffered.length-1)/DUR*100)+'%'; } else $('buf').style.width='0%';
   const i=idxAt(t), it=items[i], k=subAt(it,t);
   if(i!==lastI||k!==lastK||force){
@@ -633,14 +735,14 @@ function render(force,tOverride,tQuiet){
     $('original').textContent=it.source; $('nowNo').textContent=label(it);
     $('nowTx').textContent=it.short;
     $('nowSub').textContent = k>=0 ? `小段 ${it.subs[k].key}：${it.subs[k].short}` : (it.title && it.title!==it.short ? '影片標題：'+it.title : '');
-    const nx = navPts.find(p=>p.t0>t+0.01);
+    const nx = teacher ? navPts.find(p=>p.i>i) : navPts.find(p=>p.t0>t+0.01);
     $('nowNext').textContent = nx ? `下一步（→）：${ptName(nx)}` : '最後一段';
     document.querySelectorAll('#qlist li').forEach(li=>li.classList.toggle('hl',(it.pts||[]).includes(+li.dataset.p)));
     if(i!==lastI||k!==lastK) ensureVisible(k>=0?subEls[i][k]:itemEls[i], force && tOverride!=null);
     lastI=i; lastK=k;
   }
   if(pendingEl && performance.now()-lastUser>=3000) ensureVisible(pendingEl,false);
-  if(subMode==='big'){ const c=(D.cues||[]).find(c=>c[0]<=t&&t<c[1]); const s=c?c[2]:''; if(s!==lastCue){ $('bigsub').textContent=s; lastCue=s; } }
+  if(!teacher && subMode==='big'){ const c=(D.cues||[]).find(c=>c[0]<=t&&t<c[1]); const s=c?c[2]:''; if(s!==lastCue){ $('bigsub').textContent=s; lastCue=s; } }
   if(!v.paused && performance.now()-lastSave>3000){ lastSave=performance.now(); savePos(); }
 }
 
